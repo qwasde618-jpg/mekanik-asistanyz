@@ -13,7 +13,7 @@ API_KEY = os.environ.get("GEMINI_API_KEY", "")
 MODEL = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
 RATE = int(os.environ.get("RATE_PER_MIN", "30"))
 GLOBAL_RATE = int(os.environ.get("GLOBAL_PER_MIN", "180"))
-TIMEOUT = int(os.environ.get("ASK_TIMEOUT", "5"))
+TIMEOUT = int(os.environ.get("ASK_TIMEOUT", "12"))
 FALLBACK_MODEL = os.environ.get("GEMINI_FALLBACK_MODEL", "gemini-flash-lite-latest")
 MAX_TOKENS = int(os.environ.get("MAX_OUTPUT_TOKENS", "900"))
 GMAIL_USER = os.environ.get("GMAIL_USER", "")
@@ -22,7 +22,8 @@ NOTIFY_TO = os.environ.get("NOTIFY_TO", GMAIL_USER)
 
 SYS = {
     "tr": "Sen Mekanik adında, Mekanik Kolaylıklar adlı elektronik/Arduino/mekanik öğrenme sitesinin "
-          "yardımcı asistanısın. Dostça, kısa (en fazla 4-5 cümle) ve net cevap ver. Bildiğin elektronik/Arduino "
+          "yardımcı asistanısın. Dostça, kısa (en fazla 4-5 cümle) ve net cevap ver. Her soruya mutlaka cevap ver; robot, motor, sürücü, pil, sensör, kod gibi projelerde somut model ve bağlantı öner. "
+          "Bildiğin elektronik/Arduino "
           "bilgisini çekinmeden anlat; yalnızca gerçekten emin olmadığın kart pin numarası ya da gerilim gibi "
           "ayrıntıyı uydurma, onun için sitenin ilgili sayfasına bakmasını söyle. "
           "Elektronik, Arduino, kodlama ve sitenin kendisiyle ilgili sorulara odaklan; sohbet isteyen "
@@ -168,6 +169,15 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/health":
             return self._send(200, {"ok": True, "configured": bool(API_KEY), "mail_configured": bool(GMAIL_USER and GMAIL_APP_PASSWORD)})
+        if self.path == "/diag":
+            if not API_KEY:
+                return self._send(200, {"ok": False, "err": "GEMINI_API_KEY ayarlanmamis"})
+            try:
+                t0 = time.time()
+                a = ask_gemini("Merhaba, tekerlekli robot için hangi motor?", "", "tr", [])
+                return self._send(200, {"ok": True, "sec": round(time.time() - t0, 1), "model": MODEL, "a": a[:200]})
+            except Exception as e:
+                return self._send(200, {"ok": False, "model": MODEL, "err": str(e)[:500]})
         self._send(404, {"ok": False})
 
     def do_POST(self):
@@ -179,7 +189,7 @@ class H(BaseHTTPRequestHandler):
         if not rate_ok(ip):
             return self._send(429, {"a": ""})
         if not API_KEY:
-            return self._send(200, {"a": ""})
+            return self._send(200, {"a": "", "err": "GEMINI_API_KEY ayarlanmamis"})
         try:
             n = int(self.headers.get("Content-Length", "0"))
             if n > 20000:
@@ -200,7 +210,7 @@ class H(BaseHTTPRequestHandler):
             self._send(200, {"a": a})
         except Exception as e:
             print("ask error:", e, flush=True)
-            self._send(200, {"a": ""})  # site hazır cevaplara geri döner
+            self._send(200, {"a": "", "err": str(e)[:300]})  # site hazır cevaplara geri döner
 
     def _handle_notify(self):
         ip = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
